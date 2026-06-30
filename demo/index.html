@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spot the Fake — Live Recapture Detector</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg: #0a0e1a;
+            --surface: #111827;
+            --border: #1f2937;
+            --text: #f3f4f6;
+            --text-muted: #9ca3af;
+            --accent: #6366f1;
+            --accent-glow: rgba(99, 102, 241, 0.3);
+            --green: #10b981;
+            --green-glow: rgba(16, 185, 129, 0.25);
+            --red: #ef4444;
+            --red-glow: rgba(239, 68, 68, 0.25);
+            --yellow: #f59e0b;
+            --radius: 16px;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+        }
+
+        h1 {
+            font-size: 2rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6, #a78bfa);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 0.25rem;
+        }
+
+        .subtitle {
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            margin-bottom: 2rem;
+        }
+
+        .container {
+            display: flex;
+            gap: 2rem;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: 1000px;
+            width: 100%;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            flex: 1;
+            min-width: 300px;
+            max-width: 480px;
+        }
+
+        .card-title {
+            font-size: 0.85rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            margin-bottom: 1rem;
+        }
+
+        /* Video feed */
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #000;
+            aspect-ratio: 4/3;
+        }
+
+        video, #snapshot-canvas {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        #snapshot-canvas { display: none; }
+
+        .video-overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 0.75rem 1rem;
+            background: linear-gradient(transparent, rgba(0,0,0,0.7));
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        /* Result display */
+        .result-area {
+            text-align: center;
+            padding: 1.5rem 0;
+        }
+
+        .result-label {
+            font-size: 2.5rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            margin-bottom: 0.5rem;
+            transition: all 0.3s ease;
+        }
+
+        .result-label.real {
+            color: var(--green);
+            text-shadow: 0 0 30px var(--green-glow);
+        }
+
+        .result-label.screen {
+            color: var(--red);
+            text-shadow: 0 0 30px var(--red-glow);
+        }
+
+        .result-label.waiting {
+            color: var(--text-muted);
+            font-size: 1.2rem;
+        }
+
+        /* Confidence bar */
+        .confidence-section { margin-top: 1.5rem; }
+
+        .confidence-bar-bg {
+            width: 100%;
+            height: 12px;
+            background: var(--border);
+            border-radius: 6px;
+            overflow: hidden;
+            margin-top: 0.5rem;
+        }
+
+        .confidence-bar-fill {
+            height: 100%;
+            border-radius: 6px;
+            transition: width 0.4s ease, background 0.4s ease;
+            background: var(--accent);
+        }
+
+        .confidence-bar-fill.real { background: linear-gradient(90deg, #059669, #10b981); }
+        .confidence-bar-fill.screen { background: linear-gradient(90deg, #dc2626, #ef4444); }
+
+        .confidence-text {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 0.3rem;
+        }
+
+        .confidence-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: var(--text);
+            margin-top: 0.25rem;
+        }
+
+        /* Stats */
+        .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin-top: 1.5rem;
+        }
+
+        .stat {
+            background: rgba(255,255,255,0.03);
+            border-radius: 10px;
+            padding: 0.75rem;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        .stat-label {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-top: 0.2rem;
+        }
+
+        /* Controls */
+        .controls {
+            display: flex;
+            gap: 0.75rem;
+            margin-top: 1.5rem;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 0.6rem 1.2rem;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+            font-family: inherit;
+            font-weight: 600;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            border-color: var(--accent);
+            box-shadow: 0 0 12px var(--accent-glow);
+        }
+
+        button.primary {
+            background: var(--accent);
+            border-color: var(--accent);
+        }
+
+        button.primary:hover {
+            background: #4f46e5;
+        }
+
+        button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        /* Upload area */
+        .upload-area {
+            margin-top: 1rem;
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 1.5rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .upload-area:hover {
+            border-color: var(--accent);
+            background: rgba(99, 102, 241, 0.05);
+        }
+
+        .upload-area input { display: none; }
+
+        .upload-icon {
+            font-size: 2rem;
+            margin-bottom: 0.5rem;
+        }
+
+        /* Pulse animation for active scanning */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .scanning-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.8rem;
+            color: var(--green);
+        }
+
+        .scanning-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--green);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .scanning-indicator.stopped { color: var(--text-muted); }
+        .scanning-indicator.stopped .scanning-dot {
+            background: var(--text-muted);
+            animation: none;
+        }
+
+        /* Error state */
+        .error-msg {
+            color: var(--red);
+            font-size: 0.85rem;
+            margin-top: 0.5rem;
+            min-height: 1.2rem;
+        }
+
+        /* History log */
+        .history {
+            margin-top: 1.5rem;
+            max-height: 150px;
+            overflow-y: auto;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        .history-item {
+            padding: 0.25rem 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .history-item .tag-real { color: var(--green); font-weight: 600; }
+        .history-item .tag-screen { color: var(--red); font-weight: 600; }
+
+        /* Footer */
+        footer {
+            margin-top: 3rem;
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            text-align: center;
+        }
+
+        footer a { color: var(--accent); text-decoration: none; }
+    </style>
+</head>
+<body>
+
+    <h1>🔍 Spot the Fake</h1>
+    <p class="subtitle">Live recapture detection — is it a real photo or a photo of a screen?</p>
+
+    <div class="container">
+        <!-- Left: Camera feed -->
+        <div class="card">
+            <div class="card-title">📷 Camera Feed</div>
+            <div class="video-wrapper">
+                <video id="video" autoplay playsinline muted></video>
+                <canvas id="snapshot-canvas"></canvas>
+                <div class="video-overlay">
+                    <span id="scan-status" class="scanning-indicator stopped">
+                        <span class="scanning-dot"></span>
+                        <span>Not connected</span>
+                    </span>
+                </div>
+            </div>
+
+            <div class="controls">
+                <button id="btn-start" class="primary" onclick="startCamera()">Start Camera</button>
+                <button id="btn-stop" disabled onclick="stopCamera()">Stop</button>
+                <button id="btn-single" disabled onclick="singleCapture()">📸 Single Shot</button>
+            </div>
+
+            <div class="upload-area" onclick="document.getElementById('file-input').click()">
+                <div class="upload-icon">📁</div>
+                <div>Or drop / click to upload an image</div>
+                <input type="file" id="file-input" accept="image/*" onchange="handleUpload(event)">
+            </div>
+
+            <div id="error-msg" class="error-msg"></div>
+        </div>
+
+        <!-- Right: Results -->
+        <div class="card">
+            <div class="card-title">📊 Prediction Result</div>
+
+            <div class="result-area">
+                <div id="result-label" class="result-label waiting">Waiting for image…</div>
+                <div id="confidence-value" class="confidence-value">—</div>
+            </div>
+
+            <div class="confidence-section">
+                <div style="font-size: 0.8rem; color: var(--text-muted);">Confidence Score</div>
+                <div class="confidence-bar-bg">
+                    <div id="confidence-bar" class="confidence-bar-fill" style="width: 0%"></div>
+                </div>
+                <div class="confidence-text">
+                    <span>0% — REAL</span>
+                    <span>SCREEN — 100%</span>
+                </div>
+            </div>
+
+            <div class="stats">
+                <div class="stat">
+                    <div id="stat-latency" class="stat-value">—</div>
+                    <div class="stat-label">Latency (ms)</div>
+                </div>
+                <div class="stat">
+                    <div id="stat-frames" class="stat-value">0</div>
+                    <div class="stat-label">Frames Analyzed</div>
+                </div>
+                <div class="stat">
+                    <div id="stat-avg-score" class="stat-value">—</div>
+                    <div class="stat-label">Avg Score</div>
+                </div>
+                <div class="stat">
+                    <div id="stat-fps" class="stat-value">—</div>
+                    <div class="stat-label">Analysis FPS</div>
+                </div>
+            </div>
+
+            <div class="card-title" style="margin-top: 1.5rem;">History</div>
+            <div id="history" class="history">
+                <div style="color: var(--text-muted); font-style: italic;">No results yet</div>
+            </div>
+        </div>
+    </div>
+
+    <footer>
+        Spot the Fake — Hand-crafted CV features + lightweight ML classifier<br>
+        No deep learning, no GPU required. Runs in ~20ms on CPU.
+    </footer>
+
+    <script>
+        // ================================================================
+        // Configuration
+        // ================================================================
+        const API_URL = window.location.origin + '/predict';
+        const AUTO_INTERVAL_MS = 1500;  // Auto-scan every 1.5s
+
+        // ================================================================
+        // State
+        // ================================================================
+        let video = document.getElementById('video');
+        let canvas = document.getElementById('snapshot-canvas');
+        let ctx = canvas.getContext('2d');
+        let stream = null;
+        let autoScanTimer = null;
+        let frameCount = 0;
+        let totalScore = 0;
+        let isProcessing = false;
+        let lastAnalysisTime = 0;
+
+        // ================================================================
+        // Camera
+        // ================================================================
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } }
+                });
+                video.srcObject = stream;
+                video.style.display = 'block';
+
+                document.getElementById('btn-start').disabled = true;
+                document.getElementById('btn-stop').disabled = false;
+                document.getElementById('btn-single').disabled = false;
+
+                updateStatus('scanning', 'Live scanning…');
+
+                // Start auto-scanning
+                autoScanTimer = setInterval(() => {
+                    if (!isProcessing) captureAndPredict();
+                }, AUTO_INTERVAL_MS);
+
+                clearError();
+            } catch (err) {
+                showError('Camera access denied or unavailable: ' + err.message);
+            }
+        }
+
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(t => t.stop());
+                stream = null;
+            }
+            if (autoScanTimer) {
+                clearInterval(autoScanTimer);
+                autoScanTimer = null;
+            }
+            video.srcObject = null;
+
+            document.getElementById('btn-start').disabled = false;
+            document.getElementById('btn-stop').disabled = true;
+            document.getElementById('btn-single').disabled = true;
+
+            updateStatus('stopped', 'Camera stopped');
+        }
+
+        function singleCapture() {
+            if (!isProcessing) captureAndPredict();
+        }
+
+        // ================================================================
+        // Capture & Predict
+        // ================================================================
+        async function captureAndPredict() {
+            if (isProcessing) return;
+            if (!video.srcObject || video.readyState < 2) return;
+
+            isProcessing = true;
+
+            // Capture frame to canvas
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0);
+
+            // Convert to JPEG blob
+            const blob = await new Promise(resolve =>
+                canvas.toBlob(resolve, 'image/jpeg', 0.85)
+            );
+
+            // Send to API
+            const formData = new FormData();
+            formData.append('image', blob, 'frame.jpg');
+
+            try {
+                const t0 = performance.now();
+                const resp = await fetch(API_URL, { method: 'POST', body: formData });
+
+                if (!resp.ok) {
+                    const err = await resp.json();
+                    throw new Error(err.error || `HTTP ${resp.status}`);
+                }
+
+                const data = await resp.json();
+                const roundTrip = performance.now() - t0;
+
+                updateResult(data, roundTrip);
+                clearError();
+            } catch (err) {
+                showError('Prediction failed: ' + err.message);
+            }
+
+            isProcessing = false;
+        }
+
+        // ================================================================
+        // File Upload
+        // ================================================================
+        async function handleUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            isProcessing = true;
+
+            const formData = new FormData();
+            formData.append('image', file);
+
+            try {
+                const t0 = performance.now();
+                const resp = await fetch(API_URL, { method: 'POST', body: formData });
+
+                if (!resp.ok) {
+                    const err = await resp.json();
+                    throw new Error(err.error || `HTTP ${resp.status}`);
+                }
+
+                const data = await resp.json();
+                const roundTrip = performance.now() - t0;
+
+                updateResult(data, roundTrip);
+                clearError();
+            } catch (err) {
+                showError('Upload prediction failed: ' + err.message);
+            }
+
+            isProcessing = false;
+            event.target.value = '';  // Reset file input
+        }
+
+        // ================================================================
+        // UI Updates
+        // ================================================================
+        function updateResult(data, roundTripMs) {
+            const score = data.score;
+            const label = data.label;
+            const serverLatency = data.latency_ms;
+
+            // Update label
+            const labelEl = document.getElementById('result-label');
+            labelEl.textContent = label;
+            labelEl.className = 'result-label ' + label.toLowerCase();
+
+            // Confidence value
+            const pct = (score * 100).toFixed(1);
+            document.getElementById('confidence-value').textContent =
+                label === 'SCREEN' ? `${pct}% Screen` : `${(100 - score * 100).toFixed(1)}% Real`;
+
+            // Confidence bar
+            const bar = document.getElementById('confidence-bar');
+            bar.style.width = (score * 100) + '%';
+            bar.className = 'confidence-bar-fill ' + label.toLowerCase();
+
+            // Stats
+            frameCount++;
+            totalScore += score;
+            const now = performance.now();
+            const fps = lastAnalysisTime > 0 ? (1000 / (now - lastAnalysisTime)).toFixed(1) : '—';
+            lastAnalysisTime = now;
+
+            document.getElementById('stat-latency').textContent = serverLatency.toFixed(0);
+            document.getElementById('stat-frames').textContent = frameCount;
+            document.getElementById('stat-avg-score').textContent = (totalScore / frameCount).toFixed(3);
+            document.getElementById('stat-fps').textContent = fps;
+
+            // History
+            addHistory(label, score, serverLatency);
+        }
+
+        function addHistory(label, score, latencyMs) {
+            const container = document.getElementById('history');
+            // Remove placeholder
+            if (frameCount === 1) container.innerHTML = '';
+
+            const item = document.createElement('div');
+            item.className = 'history-item';
+            const tagClass = label === 'REAL' ? 'tag-real' : 'tag-screen';
+            const time = new Date().toLocaleTimeString();
+            item.innerHTML = `
+                <span>${time}</span>
+                <span class="${tagClass}">${label}</span>
+                <span>${(score * 100).toFixed(1)}%</span>
+                <span>${latencyMs.toFixed(0)}ms</span>
+            `;
+            container.insertBefore(item, container.firstChild);
+
+            // Keep max 50 entries
+            while (container.children.length > 50) {
+                container.removeChild(container.lastChild);
+            }
+        }
+
+        function updateStatus(state, text) {
+            const el = document.getElementById('scan-status');
+            el.className = 'scanning-indicator ' + (state === 'scanning' ? '' : 'stopped');
+            el.querySelector('span:last-child').textContent = text;
+        }
+
+        function showError(msg) {
+            document.getElementById('error-msg').textContent = msg;
+        }
+
+        function clearError() {
+            document.getElementById('error-msg').textContent = '';
+        }
+
+        // ================================================================
+        // Drag & Drop support
+        // ================================================================
+        const uploadArea = document.querySelector('.upload-area');
+        uploadArea.addEventListener('dragover', e => {
+            e.preventDefault();
+            uploadArea.style.borderColor = 'var(--accent)';
+            uploadArea.style.background = 'rgba(99, 102, 241, 0.1)';
+        });
+        uploadArea.addEventListener('dragleave', e => {
+            uploadArea.style.borderColor = '';
+            uploadArea.style.background = '';
+        });
+        uploadArea.addEventListener('drop', e => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '';
+            uploadArea.style.background = '';
+            if (e.dataTransfer.files.length) {
+                document.getElementById('file-input').files = e.dataTransfer.files;
+                handleUpload({ target: { files: e.dataTransfer.files, value: '' } });
+            }
+        });
+    </script>
+</body>
+</html>

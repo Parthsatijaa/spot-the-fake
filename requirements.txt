@@ -1,0 +1,12 @@
+# Core dependencies for spot-the-fake
+# Keep this list minimal — the solution must be lightweight
+numpy>=1.21.0
+opencv-python>=4.5.0
+scikit-learn>=1.0.0
+scipy>=1.7.0
+joblib>=1.1.0
+Pillow>=9.0.0
+
+# Web demo backend
+flask>=2.0.0
+flask-cors>=3.0.0
