@@ -1,5 +1,7 @@
 # Spot the Fake — Approach & Results
 
+**Live Demo:** [https://spot-the-fake-mb8d.onrender.com](https://spot-the-fake-mb8d.onrender.com) (Test it live with your webcam!)
+
 ## Approach
 
 **Goal:** Classify whether an image is a **real photo** or a **recapture** (photo of a screen/printout showing a picture).
